@@ -4,7 +4,6 @@ pub mod text;
 
 use anyhow::Result;
 use ndarray::Array1;
-
 use serde::{Deserialize, Serialize};
 
 pub type Embedding = Array1<f32>;
