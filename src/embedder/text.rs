@@ -31,7 +31,7 @@ impl TextPreprocessor{
         Ok(Self{tokenizer: tokenizer})
     }
 
-    pub fn from_file(&self, path: impl AsRef<Path>) -> Result<Self>{
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self>{
         let text_tokenizer:Tokenizer = Tokenizer::from_file(path).map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         Self::from_tokenizer(text_tokenizer)
     }

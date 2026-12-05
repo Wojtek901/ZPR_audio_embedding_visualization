@@ -1,73 +1,94 @@
-use hf_hub::HFClient;
-use ort::{value::Tensor, session::Session};
-use tokenizers::Tokenizer;
-use crate::embedder::*;
-use crate::embedder::text::*;
-use anyhow::Result;
 use std::sync::Mutex;
+use anyhow::Result;
+use hf_hub::HFClient;
+use ort::{session::Session, value::Tensor};
+use crate::embedder::{l2_normalize, text::TextPreprocessor, ClapVariant, Embedding, EmbeddingModel};
 
-struct ClapEmbedder{
+pub struct ClapEmbedder {
     clap_variant: ClapVariant,
     text_session: Mutex<Session>,
     audio_session: Mutex<Session>,
     text_preprocessor: TextPreprocessor,
 }
 
-impl ClapEmbedder{
-    pub async fn load(variant: ClapVariant) -> Result<Self>{
+impl ClapEmbedder {
+    pub async fn load(variant: ClapVariant) -> Result<Self> {
+        let environment = ort::init().with_name("clap").build()?;
+
         let hf_client = HFClient::new()?;
-        let repo_data = variant.hf_repo();
-        let repo = hf_client.model(repo_data.0, repo_data.1);
-        let repo_path_buff = repo.download_file().filename("temp/hf_repository").send().await?;
+        let (owner, repo_name) = variant.hf_repo();
+        let repo = hf_client.model(owner, repo_name);
 
-        let text_session = Session::builder(repo_path_buff)?.commit_from_file("onnx/text_model.onnx")?;
-        let audio_session = Session::builder(repo_path_buff)?.commit_from_file("onnx/audio_model.onnx")?;
+        let tokenizer_file = repo.download_file().filename("tokenizer.json").send().await?;
+        let text_file = repo.download_file().filename("onnx/text_model.onnx").send().await?;
+        let audio_file = repo.download_file().filename("onnx/audio_model.onnx").send().await?;
 
-        let text_session_mutex = Mutex::new(text_session);
-        let audio_session_mutex = Mutex::new(audio_session);
+        let text_session = Session::builder(&environment)?.commit_from_file(text_file)?;
+        let audio_session = Session::builder(&environment)?.commit_from_file(audio_file)?;
+        let text_preprocessor = TextPreprocessor::from_file(tokenizer_file)?;
 
-        let tokenizer = Tokenizer::from_file("{repo_path_buff}/tokenizer.json").map_err(|e| anyhow::anyhow!("Error {e}"))?;
-        let text_preprocessor = TextPreprocessor::from_tokenizer(tokenizer)?;
-
-        Ok(ClapEmbedder{
+        Ok(Self {
             clap_variant: variant,
-            text_session: text_session_mutex,
-            audio_session: audio_session_mutex,
-            text_preprocessor: text_preprocessor,
+            text_session: Mutex::new(text_session),
+            audio_session: Mutex::new(audio_session),
+            text_preprocessor,
         })
     }
 }
 
-impl EmbeddingModel for ClapEmbedder{
-    fn name(&self) -> &str{
-        self.clap_variant.hf_repo().0
+impl EmbeddingModel for ClapEmbedder {
+    fn name(&self) -> &str {
+        self.clap_variant.hf_repo().1
     }
 
-    fn dim(&self) -> usize{
+    fn dim(&self) -> usize {
         512
     }
 
-    fn embed_text(&self, text: &str) -> Result<Embedding>{
-        let tokenized_text = self.text_preprocessor.encode(text)?.input_ids;
-        let tokenized_text_wrapped = Tensor::from_array(tokenized_text)?;
+    fn embed_text(&self, text: &str) -> Result<Embedding> {
+        let tokenized = self.text_preprocessor.encode(text)?;
 
-        self.text_session.lock();
-        let session_output = self.text_session.into_inner()?.run(tokenized_text_wrapped)?;
-        let embedded_text = session_output[0].try_extract_array::<f32>()?.iter().copied().collect();
+        let input_ids_tensor = Tensor::from_array(tokenized.input_ids)?;
+        let attention_mask_tensor = Tensor::from_array(tokenized.attention_mask)?;
+
+        let inputs = ort::inputs![
+            "input_ids" => input_ids_tensor,
+            "attention_mask" => attention_mask_tensor,
+        ];
+
+        let mut session = self.text_session.lock().map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        let outputs = session.run(inputs)?;
+
+        let embedded_text: Embedding = outputs[0].try_extract_array::<f32>()?.iter().copied().collect();
+
         Ok(l2_normalize(embedded_text))
     }
 
-    fn embed_audio(&self, audio_bytes: &[u8]) -> Result<Embedding>{
+    fn embed_audio(&self, _audio_bytes: &[u8]) -> Result<Embedding> {
         todo!("Audio preprocessing to be done")
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    #[tokio::test]
+    #[ignore = "Required downloading model weights from repo"]
+    async fn load_clap_and_embed_text() {
+        let embedder = ClapEmbedder::load(ClapVariant::General).await.unwrap();
 
+        let emb_rock_1 = embedder.embed_text("energetic rock guitar").unwrap();
+        let emb_rock_2 = embedder.embed_text("heavy electric guitar solo").unwrap();
+        let emb_piano = embedder.embed_text("quiet classical piano").unwrap();
 
+        assert_eq!(emb_rock_1.len(), 512);
 
+        let norm = emb_rock_1.dot(&emb_rock_1).sqrt();
+        assert!((norm - 1.0).abs() < 1e-5);
 
-
-
-
-
+        let sim_related = emb_rock_1.dot(&emb_rock_2);
+        let sim_unrelated = emb_rock_1.dot(&emb_piano);
+        assert!(sim_related > sim_unrelated);
+    }
+}
