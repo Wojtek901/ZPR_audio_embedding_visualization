@@ -1,0 +1,29 @@
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+repos:
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.19.2
+    hooks:
+      - id: commitizen
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt --all
+        language: system
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: ci-lint
+        name: CI lint
+        entry: ./scripts/check.sh lint
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: ci-unit-tests
+        name: CI unit tests
+        entry: ./scripts/check.sh unit
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
