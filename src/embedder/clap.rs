@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use anyhow::Result;
 use hf_hub::HFClient;
 use ort::{session::Session, value::Tensor};
-use crate::embedder::{l2_normalize, text::TextPreprocessor, ClapVariant, Embedding, EmbeddingModel};
+use crate::embedder::{ClapVariant, Embedding, EmbeddingModel, audio::{compute_log_mel, decode_to_mono, prepare_waveform}, l2_normalize, text::TextPreprocessor};
 
 pub struct ClapEmbedder {
     clap_variant: ClapVariant,
@@ -64,8 +64,19 @@ impl EmbeddingModel for ClapEmbedder {
         Ok(l2_normalize(embedded_text))
     }
 
-    fn embed_audio(&self, _audio_bytes: &[u8]) -> Result<Embedding> {
-        todo!("Audio preprocessing to be done")
+    fn embed_audio(&self, audio_bytes: &[u8]) -> Result<Embedding> {
+        let (decoded_audio, sample_rate) = decode_to_mono(audio_bytes)?;
+        let audio_waveform = prepare_waveform(decoded_audio, sample_rate)?;
+        let log_mel_spectrum = compute_log_mel(&audio_waveform)?;
+
+        let inputs = ort::inputs!["input_features" => Tensor::from_array(log_mel_spectrum)?];
+
+        let mut session = self.audio_session.lock().map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        let outputs = session.run(inputs)?;
+
+        let embedded_audio = outputs[0].try_extract_array::<f32>()?.iter().copied().collect();
+
+        Ok(l2_normalize(embedded_audio))
     }
 }
 
