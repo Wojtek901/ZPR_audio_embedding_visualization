@@ -1,9 +1,15 @@
-use std::sync::Mutex;
+use crate::embedder::{
+    ClapVariant, Embedding, EmbeddingModel,
+    audio::{compute_log_mel, decode_to_mono, prepare_waveform},
+    l2_normalize,
+    text::TextPreprocessor,
+};
 use anyhow::Result;
 use hf_hub::HFClient;
 use ort::{session::Session, value::Tensor};
-use crate::embedder::{ClapVariant, Embedding, EmbeddingModel, audio::{compute_log_mel, decode_to_mono, prepare_waveform}, l2_normalize, text::TextPreprocessor};
+use std::sync::Mutex;
 
+#[derive(Debug)]
 pub struct ClapEmbedder {
     clap_variant: ClapVariant,
     text_session: Mutex<Session>,
@@ -19,9 +25,21 @@ impl ClapEmbedder {
         let (owner, repo_name) = variant.hf_repo();
         let repo = hf_client.model(owner, repo_name);
 
-        let tokenizer_file = repo.download_file().filename("tokenizer.json").send().await?;
-        let text_file = repo.download_file().filename("onnx/text_model.onnx").send().await?;
-        let audio_file = repo.download_file().filename("onnx/audio_model.onnx").send().await?;
+        let tokenizer_file = repo
+            .download_file()
+            .filename("tokenizer.json")
+            .send()
+            .await?;
+        let text_file = repo
+            .download_file()
+            .filename("onnx/text_model.onnx")
+            .send()
+            .await?;
+        let audio_file = repo
+            .download_file()
+            .filename("onnx/audio_model.onnx")
+            .send()
+            .await?;
 
         let text_session = Session::builder(&environment)?.commit_from_file(text_file)?;
         let audio_session = Session::builder(&environment)?.commit_from_file(audio_file)?;
@@ -56,10 +74,17 @@ impl EmbeddingModel for ClapEmbedder {
             "attention_mask" => attention_mask_tensor,
         ];
 
-        let mut session = self.text_session.lock().map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        let mut session = self
+            .text_session
+            .lock()
+            .map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         let outputs = session.run(inputs)?;
 
-        let embedded_text: Embedding = outputs[0].try_extract_array::<f32>()?.iter().copied().collect();
+        let embedded_text: Embedding = outputs[0]
+            .try_extract_array::<f32>()?
+            .iter()
+            .copied()
+            .collect();
 
         Ok(l2_normalize(embedded_text))
     }
@@ -71,10 +96,17 @@ impl EmbeddingModel for ClapEmbedder {
 
         let inputs = ort::inputs!["input_features" => Tensor::from_array(log_mel_spectrum)?];
 
-        let mut session = self.audio_session.lock().map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        let mut session = self
+            .audio_session
+            .lock()
+            .map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         let outputs = session.run(inputs)?;
 
-        let embedded_audio = outputs[0].try_extract_array::<f32>()?.iter().copied().collect();
+        let embedded_audio = outputs[0]
+            .try_extract_array::<f32>()?
+            .iter()
+            .copied()
+            .collect();
 
         Ok(l2_normalize(embedded_audio))
     }

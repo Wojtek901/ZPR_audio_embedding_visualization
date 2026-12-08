@@ -1,52 +1,66 @@
-use ndarray::Array2;
-use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
-use std::path::Path;
 use anyhow::Result;
+use ndarray::Array2;
+use std::path::Path;
+use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer, TruncationParams};
 
-const MAX_LENGTH:usize = 77;
+const MAX_LENGTH: usize = 77;
 
-pub struct TokenizedText{
+#[derive(Debug)]
+pub struct TokenizedText {
     pub input_ids: Array2<i64>,
-    pub attention_mask: Array2<i64>
+    pub attention_mask: Array2<i64>,
 }
 
-pub struct TextPreprocessor{
+#[derive(Debug)]
+pub struct TextPreprocessor {
     tokenizer: Tokenizer,
 }
 
-impl TextPreprocessor{
-    pub fn from_tokenizer(mut tokenizer: Tokenizer) -> Result<Self>{
-        let text_tokenizer_truncation = TruncationParams{
+impl TextPreprocessor {
+    pub fn from_tokenizer(mut tokenizer: Tokenizer) -> Result<Self> {
+        let text_tokenizer_truncation = TruncationParams {
             max_length: MAX_LENGTH,
             ..Default::default()
         };
-        let text_tokenizer_padding = PaddingParams{
+        let text_tokenizer_padding = PaddingParams {
             strategy: PaddingStrategy::Fixed(MAX_LENGTH),
             ..Default::default()
         };
 
-        tokenizer.with_truncation(Some(text_tokenizer_truncation)).map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        tokenizer
+            .with_truncation(Some(text_tokenizer_truncation))
+            .map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         tokenizer.with_padding(Some(text_tokenizer_padding));
 
-        Ok(Self{tokenizer: tokenizer})
+        Ok(Self {
+            tokenizer,
+        })
     }
 
-    pub fn from_file(path: impl AsRef<Path>) -> Result<Self>{
-        let text_tokenizer:Tokenizer = Tokenizer::from_file(path).map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
+        let text_tokenizer: Tokenizer =
+            Tokenizer::from_file(path).map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         Self::from_tokenizer(text_tokenizer)
     }
 
-    pub fn encode(&self, text_in: &str) -> Result<TokenizedText>{
+    pub fn encode(&self, text_in: &str) -> Result<TokenizedText> {
         let array_shape = (1, MAX_LENGTH);
-        let tokenized_text = self.tokenizer.encode(text_in, true).map_err(|e| anyhow::anyhow!("Error: {e}"))?;
+        let tokenized_text = self
+            .tokenizer
+            .encode(text_in, true)
+            .map_err(|e| anyhow::anyhow!("Error: {e}"))?;
 
         let ids = tokenized_text.get_ids().iter().map(|&x| x as i64).collect();
         let ids_array = Array2::from_shape_vec(array_shape, ids)?;
 
-        let attention = tokenized_text.get_attention_mask().iter().map(|&x| x as i64).collect();
+        let attention = tokenized_text
+            .get_attention_mask()
+            .iter()
+            .map(|&x| x as i64)
+            .collect();
         let attention_array = Array2::from_shape_vec(array_shape, attention)?;
 
-        let tokenized_text = TokenizedText{
+        let tokenized_text = TokenizedText {
             input_ids: ids_array,
             attention_mask: attention_array,
         };
@@ -54,10 +68,6 @@ impl TextPreprocessor{
         Ok(tokenized_text)
     }
 }
-
-
-
-
 
 #[cfg(test)]
 mod tests {

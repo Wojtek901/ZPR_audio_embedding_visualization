@@ -3,8 +3,13 @@ use std::{f32::consts::PI, io::Cursor};
 use anyhow::{Context, Result};
 use ndarray::{Array1, Array2, Array4, Axis};
 use realfft::RealFftPlanner;
-use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
-use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error as SymphoniaError, formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
+use rubato::{
+    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+};
+use symphonia::core::{
+    audio::SampleBuffer, codecs::DecoderOptions, errors::Error as SymphoniaError,
+    formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
+};
 
 // const parameters for audio preparation
 const TARGET_SAMPLE_RATE: usize = 48_000;
@@ -30,9 +35,7 @@ pub fn decode_to_mono(audio_bytes: &[u8]) -> Result<(Vec<f32>, u32)> {
         .context("File format not recignized")?;
 
     let mut format = probed.format;
-    let track = format
-        .default_track()
-        .context("No default path")?;
+    let track = format.default_track().context("No default path")?;
 
     let src_sample_rate = track
         .codec_params
@@ -91,9 +94,8 @@ pub fn prepare_waveform(samples: Vec<f32>, src_sample_rate: u32) -> Result<Vec<f
         let ratio = TARGET_SAMPLE_RATE as f64 / src_sample_rate as f64;
         let mut resampler = SincFixedIn::<f32>::new(ratio, 2.0, params, chunk_size, 1)?;
 
-        let mut output = Vec::with_capacity(
-            (samples.len() as f64 * ratio).ceil() as usize + chunk_size,
-        );
+        let mut output =
+            Vec::with_capacity((samples.len() as f64 * ratio).ceil() as usize + chunk_size);
 
         for chunk in samples.chunks(chunk_size) {
             let mut input_chunk = chunk.to_vec();
