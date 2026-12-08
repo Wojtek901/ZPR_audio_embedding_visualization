@@ -21,8 +21,8 @@ tokenizers = "0.23"
 ndarray = "0.17"
 
 # --- Dekodowanie i przetwarzanie sygnału audio ---
-symphonia = { version = "0.6", features = ["all"] }
-rubato = "5.1"
+symphonia = { version = "0.5", features = ["all"] }
+rubato = "0.16"
 realfft = "3.5"
 
 # --- Redukcja wymiarowości ---
