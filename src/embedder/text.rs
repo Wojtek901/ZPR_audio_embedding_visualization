@@ -32,9 +32,7 @@ impl TextPreprocessor {
             .map_err(|e| anyhow::anyhow!("Error: {e}"))?;
         tokenizer.with_padding(Some(text_tokenizer_padding));
 
-        Ok(Self {
-            tokenizer,
-        })
+        Ok(Self {tokenizer})
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
